@@ -343,7 +343,13 @@ function downloadPdf(){
 
 function copyComplete(){let lines=['we good? · Relationship reflection',nickname?('By: '+nickname):'', ''];for(const q of applicable())lines.push(q.prompt,'→ '+answerText(q),'');const txt=lines.join('\n');if(navigator.clipboard?.writeText)navigator.clipboard.writeText(txt).then(()=>toast('Full answers copied')).catch(()=>fallbackCopy(txt));else fallbackCopy(txt)}
 function fallbackCopy(txt){const input=el('textarea');input.value=txt;document.body.append(input);input.select();try{document.execCommand('copy');toast('Full answers copied')}catch(e){toast('Could not copy; try the PDF')}input.remove()}
-$('start').onclick=()=>{nickname=$('name').value.trim().slice(0,40);if(!nickname){$('name').focus();toast('Add your first name or nickname');return}section=0;renderGroup();show('journey')};$('name').addEventListener('keydown',e=>{if(e.key==='Enter')$('start').click()});
+$('start').onclick=()=>{
+  nickname=$('name').value.trim().slice(0,40);
+  section=0;
+  renderGroup();
+  show('journey');
+};
+$('name').addEventListener('keydown',e=>{if(e.key==='Enter')$('start').click()});
 $('next').onclick=()=>{if(editing){editing=false;renderResults()}else if(section===FLOW.length-1){renderResults()}else go(section+1)};
 $('back').onclick=()=>{if(editing){editing=false;renderResults()}else if(section>0)go(section-1)};
 $('pdf').onclick=printPdf;$('copy').onclick=copyComplete;
