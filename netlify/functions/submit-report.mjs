@@ -1,40 +1,10 @@
 import { getStore } from '@netlify/blobs';
 import { strToU8, zipSync } from 'fflate';
+import { automaticConsent, manualConsent, maxAnswersBytes, reportRecord, reportReference, respond, validAnswers } from '../report-data.mjs';
 
 const storeName = 'wegood-reports';
-const consentVersion = 'mvp-report-v1';
 const maxRequestBytes = 4_000_000;
-const maxAnswersBytes = 650_000;
-const uuidV4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-const statuses = new Set(['answered', 'skipped', 'unanswered']);
 const fieldNames = new Set(['consent', 'reference', 'answers', 'report']);
-
-function respond(status, body) {
-  return Response.json(body, {
-    status,
-    headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
-  });
-}
-
-function validAnswers(document) {
-  if (!document || typeof document.nickname !== 'string' || document.nickname.length > 40 ||
-      !Array.isArray(document.answers) || document.answers.length < 1 || document.answers.length > 95) {
-    return false;
-  }
-  const ids = new Set();
-  let answered = false;
-  for (const item of document.answers) {
-    if (!item || typeof item.id !== 'string' || !/^[a-z0-9_-]{1,64}$/i.test(item.id) ||
-        ids.has(item.id) || typeof item.question !== 'string' || !item.question.trim() ||
-        item.question.length > 1000 || typeof item.answer !== 'string' ||
-        !item.answer.trim() || item.answer.length > 5000 || !statuses.has(item.status)) {
-      return false;
-    }
-    ids.add(item.id);
-    answered ||= item.status === 'answered';
-  }
-  return answered;
-}
 
 export function createReportHandler(openStore = () => getStore(storeName)) {
   return async function submitReport(request) {
@@ -55,16 +25,17 @@ export function createReportHandler(openStore = () => getStore(storeName)) {
     } catch {
       return respond(400, { error: 'The report could not be read. Please try again.' });
     }
+    const consent = fields.get('consent');
     if ([...fields.keys()].length !== fieldNames.size ||
         [...fieldNames].some(name => fields.getAll(name).length !== 1) ||
-        fields.get('consent') !== consentVersion) {
+        (consent !== manualConsent && consent !== automaticConsent)) {
       return respond(400, { error: 'Confirm that you want to share your answers and PDF.' });
     }
 
     const reference = fields.get('reference');
     const rawAnswers = fields.get('answers');
     const pdf = fields.get('report');
-    if (typeof reference !== 'string' || !uuidV4.test(reference) ||
+    if (typeof reference !== 'string' || !reportReference.test(reference) ||
         typeof rawAnswers !== 'string' || !(pdf instanceof File) ||
         pdf.type !== 'application/pdf' || pdf.size < 100) {
       return respond(400, { error: 'The report is missing answers or a PDF.' });
@@ -87,8 +58,7 @@ export function createReportHandler(openStore = () => getStore(storeName)) {
       return respond(400, { error: 'The report needs at least one valid answer.' });
     }
     const submittedAt = new Date().toISOString();
-    const answers = document.answers.map(({ id, question, status, answer }) => ({ id, question, status, answer }));
-    const record = { reference, submittedAt, consent: consentVersion, nickname: document.nickname, answers };
+    const record = { ...reportRecord(document, reference, consent), submittedAt };
     try {
       const archive = zipSync({
         'answers.json': strToU8(JSON.stringify(record, null, 2)),

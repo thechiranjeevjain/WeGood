@@ -108,14 +108,20 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
   <p class="lead">A private space to think about everyday life and what matters to you. Skip any question you’d rather leave for later.</p>
   <label class="input-label" for="name">First name or nickname (optional)</label>
   <input id="name" class="name" type="text" maxlength="40" autocomplete="given-name" placeholder="What should we call you?">
+  <label class="share-consent">
+    <input id="shareAsIGo" type="checkbox">
+    <span>Help test We Good? by sharing my responses. Netlify saves my answers, question notes, and any nickname as I go, even if I leave before finishing. When I select Finish, my final PDF is sent to the site owner. The owner can keep the saved answers and PDF until they delete them. My separate private note stays in this tab.</span>
+  </label>
   <button type="button" id="start" class="button primary full">Start privately</button>
-  <p class="small-note">Your answers stay in this tab unless you choose to send your report at the end. Refreshing or closing clears this session.</p>
+  <p class="small-note">Sharing is optional. When sharing is off, your answers stay in this tab unless you send a report at the end. Refreshing or closing clears the session on this device.</p>
 </section>
-<section id="journey" class="journey" hidden><div class="progress-meta"><span id="sectionLabel">SECTION 01 / 19</span><span id="sectionCount">0 answered</span></div><div class="meter" role="progressbar" aria-label="Journey progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="meter"><div class="meter-fill" id="meterFill"></div></div><h1 class="group-title" id="groupTitle"></h1><div class="card-stack" id="cards"></div><div class="journey-actions"><button id="next" type="button" class="button primary">Next section →</button><button id="back" type="button" class="button secondary">← Back</button></div></section>
+<section id="journey" class="journey" hidden><div class="progress-meta"><span id="sectionLabel">SECTION 01 / 19</span><span id="sectionCount">0 answered</span></div><div class="meter" role="progressbar" aria-label="Journey progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="meter"><div class="meter-fill" id="meterFill"></div></div><p id="progressSharing" class="utility" hidden><span id="progressSaveStatus" role="status"></span> <button id="retryProgress" class="button text" type="button" hidden>Retry saving</button> <button id="stopSharing" class="button text" type="button" style="display:inline-flex">Stop sharing</button></p><h1 class="group-title" id="groupTitle"></h1><div class="card-stack" id="cards"></div><div class="journey-actions"><button id="next" type="button" class="button primary">Next section →</button><button id="back" type="button" class="button secondary">← Back</button></div></section>
 <section id="results" class="summary-page results" hidden>
   <h1>Your relationship reflection</h1>
   <p id="resultsIntro" class="summary-intro"></p>
   <div class="result-notice">Use your answers to decide what you want to reflect on or talk about next.</div>
+  <p id="automaticReportStatus" class="utility" role="status" hidden></p>
+  <button id="retryAutomaticReport" class="button secondary" type="button" hidden>Retry sending my report</button>
   <div id="insights"></div>
   <div class="results-section"><h2>Conversations worth having</h2><div id="prompts"></div></div>
   <details class="review"><summary id="reviewTitle">Review all answers</summary><div id="reviewEntries"></div></details>
@@ -149,6 +155,7 @@ const byId=Object.fromEntries(Q.map(q=>[q.id,q]));
 const $=id=>document.getElementById(id);
 let answers={},nickname='',section=0,done=false,editing=false,privateNote='';
 let reportAttempt=null,sendingReport=false;
+let progressShare=null,automaticReport=null;
 const init=q=>({selected:[],note:'',text:'',skipped:false,activities:{}});
 const a=id=>(answers[id]??=init(byId[id]));
 const isAllowed=q=>!q.condition||(q.condition.indexes.includes((a(q.condition.id).selected||[])[0]));
@@ -390,11 +397,99 @@ function reportAnswers() {
   });
 }
 
+function updateProgressSharing() {
+  $('progressSharing').hidden = !progressShare;
+  if (!progressShare) return;
+  const status = $('progressSaveStatus');
+  status.textContent = progressShare.failed ? 'Progress wasn’t saved.' :
+    progressShare.savedRevision === progressShare.revision && progressShare.revision > 0
+      ? 'Latest answers saved for the site owner.' : 'Sharing is on. Your answers are saved as you go.';
+  $('retryProgress').hidden = !progressShare.failed;
+}
+
+function queueProgressSave() {
+  const sharing = progressShare;
+  if (!sharing || done) return;
+  sharing.document = JSON.parse(reportAnswers());
+  sharing.revision++;
+  if (!sharing.timer && !sharing.inFlight) {
+    sharing.timer = setTimeout(() => saveProgress(sharing), 750);
+  }
+}
+
+function progressRequest(sharing, keepalive = false) {
+  const body = JSON.stringify({
+    consent: 'mvp-autosave-v1',
+    reference: sharing.reference,
+    revision: sharing.revision,
+    document: sharing.document,
+  });
+  if (keepalive && new Blob([body]).size > 60000) return null;
+  return fetch('/api/save-progress', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body,
+    redirect: 'error',
+    keepalive,
+    signal: keepalive ? undefined : AbortSignal.timeout(15000),
+  });
+}
+
+async function saveProgress(sharing) {
+  if (sharing !== progressShare) return;
+  clearTimeout(sharing.timer);
+  sharing.timer = null;
+  if (sharing.inFlight || sharing.savedRevision === sharing.revision) return;
+  const revision = sharing.revision;
+  sharing.inFlight = true;
+  try {
+    const response = await progressRequest(sharing);
+    const receipt = await response.json();
+    if (!response.ok || !receipt.saved || receipt.revision !== revision) throw new Error('Progress was not saved');
+    sharing.savedRevision = revision;
+    sharing.failed = false;
+  } catch {
+    sharing.failed = true;
+  } finally {
+    sharing.inFlight = false;
+    if (sharing === progressShare && !done) {
+      updateProgressSharing();
+      if (sharing.revision > revision) sharing.timer = setTimeout(() => saveProgress(sharing), 750);
+    }
+  }
+}
+
+function stopSharingProgress() {
+  clearTimeout(progressShare?.timer);
+  progressShare = null;
+  $('shareAsIGo').checked = false;
+  updateProgressSharing();
+}
+
+function finishReflection() {
+  const sharing = progressShare;
+  if (sharing && !done) {
+    // Save any last changes independently of the final PDF upload.
+    if (!sharing.inFlight) void saveProgress(sharing);
+    else if (sharing.savedRevision < sharing.revision) void progressRequest(sharing).catch(() => {});
+    if (countAnswers()) {
+      automaticReport = { reference: sharing.reference, answers: reportAnswers(), saved: false };
+    }
+    stopSharingProgress();
+  }
+  renderResults();
+  if (automaticReport && !automaticReport.saved) void sendReport(true);
+}
+
 function updateReportControls() {
   const consent = $('reportConsent');
   const status = $('reportStatus');
   const hasAnswers = countAnswers() > 0;
   const sent = reportAttempt?.saved && reportAttempt.answers === reportAnswers();
+  const automatic = automaticReport && automaticReport.answers === reportAnswers();
+  $('sharePanel').hidden = !!automatic;
+  $('automaticReportStatus').hidden = !automatic;
+  $('retryAutomaticReport').hidden = !automatic || sendingReport || automaticReport.saved;
   consent.disabled = sendingReport || !hasAnswers || sent;
   $('sendReport').disabled = sendingReport || !hasAnswers || sent || !consent.checked;
   $('sendReport').textContent = sendingReport ? 'Sending…' : sent ? 'Report sent' : 'Send my report';
@@ -404,19 +499,23 @@ function updateReportControls() {
   else if (!hasAnswers) status.textContent = 'Answer at least one question before sending a report.';
 }
 
-async function sendReport() {
-  if (sendingReport || !$('reportConsent').checked || !countAnswers()) return;
+async function sendReport(automatically = false) {
+  if (sendingReport || !countAnswers() || (!automatically && !$('reportConsent').checked)) return;
   const snapshot = reportAnswers();
-  if (reportAttempt?.answers !== snapshot) {
+  if (automatically) {
+    if (automaticReport?.answers !== snapshot || automaticReport.saved) return;
+    reportAttempt = automaticReport;
+  } else if (reportAttempt?.answers !== snapshot || reportAttempt === automaticReport) {
     reportAttempt = { answers: snapshot, reference: crypto.randomUUID(), saved: false };
   }
   if (reportAttempt.saved) return;
   sendingReport = true;
-  $('reportStatus').textContent = '';
+  const status = $(automatically ? 'automaticReportStatus' : 'reportStatus');
+  status.textContent = automatically ? 'Sending the report you agreed to share…' : '';
   updateReportControls();
   try {
     const payload = new FormData();
-    payload.set('consent', 'mvp-report-v1');
+    payload.set('consent', automatically ? 'mvp-autosave-v1' : 'mvp-report-v1');
     payload.set('reference', reportAttempt.reference);
     payload.set('answers', snapshot);
     payload.set('report', new Blob([storyPdfBytes()], { type: 'application/pdf' }), 'WeGood_Report.pdf');
@@ -431,8 +530,9 @@ async function sendReport() {
       throw new Error(receipt.error || 'The save could not be confirmed. Try again or download your PDF.');
     }
     reportAttempt.saved = true;
+    if (automatically) status.textContent = `Report saved for the site owner. Reference: ${reportAttempt.reference}`;
   } catch (error) {
-    $('reportStatus').textContent = error instanceof TypeError || error.name === 'TimeoutError'
+    status.textContent = error instanceof TypeError || error.name === 'TimeoutError'
       ? 'The connection was interrupted. Keep this tab open and try again.'
       : error.message;
   } finally {
@@ -445,16 +545,41 @@ function copyComplete(){let lines=['we good? · Relationship reflection',nicknam
 function fallbackCopy(txt){const input=el('textarea');input.value=txt;document.body.append(input);input.select();try{document.execCommand('copy');toast('Full answers copied')}catch(e){toast('Could not copy; try the PDF')}input.remove()}
 $('start').onclick=()=>{
   nickname=$('name').value.trim().slice(0,40);
+  if ($('shareAsIGo').checked) {
+    progressShare = { reference: crypto.randomUUID(), revision: 0, savedRevision: 0, timer: null, inFlight: false, failed: false };
+  }
+  updateProgressSharing();
   section=0;
   renderGroup();
   show('journey');
 };
 $('name').addEventListener('keydown',e=>{if(e.key==='Enter')$('start').click()});
-$('next').onclick=()=>{if(editing){editing=false;renderResults()}else if(section===FLOW.length-1){renderResults()}else go(section+1)};
+$('next').onclick=()=>{if(editing){editing=false;renderResults()}else if(section===FLOW.length-1){finishReflection()}else go(section+1)};
 $('back').onclick=()=>{if(editing){editing=false;renderResults()}else if(section>0)go(section-1)};
 $('pdf').onclick=printPdf;$('copy').onclick=copyComplete;
 $('reportConsent').onchange=updateReportControls;
-$('sendReport').onclick=sendReport;
+$('sendReport').onclick=()=>sendReport();
+$('retryAutomaticReport').onclick=()=>sendReport(true);
+$('shareAsIGo').onchange=()=>{
+  $('start').textContent = $('shareAsIGo').checked ? 'Start and share my answers' : 'Start privately';
+};
+$('cards').addEventListener('click',event=>{
+  if (event.target.closest('.option, .activity-actions button, .skip-btn')) queueProgressSave();
+});
+$('cards').addEventListener('input',event=>{
+  if (event.target.matches('textarea')) queueProgressSave();
+});
+$('retryProgress').onclick=()=>{if (progressShare) void saveProgress(progressShare)};
+$('stopSharing').onclick=()=>{
+  if (!confirm('Stop sharing future answers and the final PDF? Answers already sent remain with the site owner.')) return;
+  stopSharingProgress();
+  toast('Sharing is off. Future answers stay in this tab.');
+};
+document.addEventListener('visibilitychange',()=>{
+  if (document.visibilityState !== 'hidden' || done || !progressShare?.document ||
+      progressShare.savedRevision === progressShare.revision) return;
+  void progressRequest(progressShare, true)?.catch(()=>{});
+});
 $('reviewEntries').addEventListener('click', event => {
   if (!event.target.closest('.edit')) return;
   $('reportConsent').checked = false;
@@ -464,7 +589,10 @@ $('privateNote').oninput=()=>{privateNote=$('privateNote').value.slice(0,1200)};
 $('new').onclick=()=>{
   if (!confirm('Start a new reflection? This will clear your answers from this tab.')) return;
   answers={};nickname='';section=0;done=false;editing=false;privateNote='';
+  stopSharingProgress();
+  automaticReport=null;
   reportAttempt=null;
+  $('start').textContent='Start privately';
   $('name').value='';
   $('privateNote').value='';
   $('reportConsent').checked=false;
