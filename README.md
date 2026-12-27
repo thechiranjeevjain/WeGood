@@ -32,3 +32,21 @@ netlify blobs:list wegood-progress
 Open attachments only from testers you trust. Keep any downloaded reports
 private and delete reports you no longer need from the Netlify project. Reports
 are retained until deleted.
+
+## Email completed PDFs
+
+Configure these variables in the Netlify project's **Environment variables**
+for production. Mark the API key as secret.
+
+| Variable | Value |
+| --- | --- |
+| `RESEND_API_KEY` | Resend key with Sending access |
+| `WEGOOD_REPORT_EMAIL_FROM` | An authorized Resend sender, such as `We Good? <reports@your-domain.example>` |
+| `WEGOOD_REPORT_EMAIL_TO` | Your private recipient email address |
+
+Redeploy after configuring them. Each newly saved report with email consent
+triggers a message with the PDF attached. The recipient comes from server
+configuration. Older reports stay in Netlify. A failed email leaves the saved
+report available in Blobs. The `wegood-email-status` store records whether Resend
+accepted each email request or it failed after retrying. Provider acceptance
+does not confirm inbox delivery. Run a test with a synthetic report after setup.

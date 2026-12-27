@@ -110,7 +110,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
   <input id="name" class="name" type="text" maxlength="40" autocomplete="given-name" placeholder="What should we call you?">
   <label class="share-consent">
     <input id="shareAsIGo" type="checkbox">
-    <span>Help test We Good? by sharing my responses. Netlify saves my answers, question notes, and any nickname as I go, even if I leave before finishing. When I select Finish, my final PDF is sent to the site owner. The owner can keep the saved answers and PDF until they delete them. My separate private note stays in this tab.</span>
+    <span>Help test We Good? by sharing my responses. Netlify saves my answers, question notes, and any nickname as I go, even if I leave early. When I finish, the site owner receives my completed report in Netlify and may receive the PDF by email via Resend. My separate private note stays in this tab.</span>
   </label>
   <button type="button" id="start" class="button primary full">Start privately</button>
   <p class="small-note">Sharing is optional. When sharing is off, your answers stay in this tab unless you send a report at the end. Refreshing or closing clears the session on this device.</p>
@@ -133,7 +133,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
   </div>
   <details id="sharePanel" class="share-report">
     <summary>Share my report with the site owner</summary>
-    <p id="shareDescription">If you send your report, the We Good? site owner can read and download your answers and PDF from Netlify. This includes any nickname and notes you added to individual questions. Your separate private note stays in this tab. Review your answers above and remove personal details you’d prefer to keep to yourself.</p>
+    <p id="shareDescription">If you send your report, the We Good? site owner can open it in Netlify and may receive the PDF by email via Resend. The report includes your answers, any nickname, and notes you added to individual questions. Your separate private note stays in this tab. Review your answers above and remove any details you’d prefer to keep to yourself.</p>
     <label class="share-consent">
       <input id="reportConsent" type="checkbox" aria-describedby="shareDescription">
       <span>I agree to send my answers and PDF to the site owner for MVP feedback.</span>
@@ -311,7 +311,7 @@ function storyPdfBytes(){
     if(q.act!==last){last=q.act;heading(ACTS[q.act],14)}
     item(q.prompt,answerText(q));
   }
-  paragraph('Nothing was transmitted automatically. Anyone you share this file with can read these answers.',{size:9.1,after:8});
+  paragraph('This report contains personal answers. Share it only with people you trust.',{size:9.1,after:8});
   if(state.commands.length)newPage();
   const pageCount=state.pages.length;
   // Add a light, predictable footer to each page.
@@ -419,7 +419,7 @@ function queueProgressSave() {
 
 function progressRequest(sharing, keepalive = false) {
   const body = JSON.stringify({
-    consent: 'mvp-autosave-v1',
+    consent: 'mvp-autosave-v2',
     reference: sharing.reference,
     revision: sharing.revision,
     document: sharing.document,
@@ -515,7 +515,7 @@ async function sendReport(automatically = false) {
   updateReportControls();
   try {
     const payload = new FormData();
-    payload.set('consent', automatically ? 'mvp-autosave-v1' : 'mvp-report-v1');
+    payload.set('consent', automatically ? 'mvp-autosave-v2' : 'mvp-report-v2');
     payload.set('reference', reportAttempt.reference);
     payload.set('answers', snapshot);
     payload.set('report', new Blob([storyPdfBytes()], { type: 'application/pdf' }), 'WeGood_Report.pdf');

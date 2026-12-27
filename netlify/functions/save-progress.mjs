@@ -1,5 +1,5 @@
 import { getStore } from '@netlify/blobs';
-import { automaticConsent, maxAnswersBytes, reportRecord, reportReference, respond, validAnswers } from '../report-data.mjs';
+import { automaticConsent, automaticEmailConsent, maxAnswersBytes, reportRecord, reportReference, respond, validAnswers } from '../report-data.mjs';
 
 const storeName = 'wegood-progress';
 
@@ -24,7 +24,8 @@ export function createProgressHandler(openStore = () => getStore({ name: storeNa
       return respond(400, { error: 'Progress could not be read.' });
     }
     const { consent, reference, revision, document } = payload ?? {};
-    if (consent !== automaticConsent || typeof reference !== 'string' || !reportReference.test(reference) ||
+    if ((consent !== automaticConsent && consent !== automaticEmailConsent) ||
+        typeof reference !== 'string' || !reportReference.test(reference) ||
         !Number.isSafeInteger(revision) || revision < 1 || !validAnswers(document, false)) {
       return respond(400, { error: 'Progress or sharing consent is missing.' });
     }

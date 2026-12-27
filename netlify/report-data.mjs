@@ -1,5 +1,8 @@
 export const manualConsent = 'mvp-report-v1';
 export const automaticConsent = 'mvp-autosave-v1';
+export const manualEmailConsent = 'mvp-report-v2';
+export const automaticEmailConsent = 'mvp-autosave-v2';
+export const permitsEmail = consent => consent === manualEmailConsent || consent === automaticEmailConsent;
 export const maxAnswersBytes = 650_000;
 export const reportReference = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const statuses = new Set(['answered', 'skipped', 'unanswered']);

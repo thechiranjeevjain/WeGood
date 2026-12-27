@@ -61,3 +61,34 @@ test('returns a retryable failure when private storage is unavailable', async ()
   assert.equal(response.status, 503);
   assert.equal((await response.json()).saved, undefined);
 });
+
+test('emails only a newly saved report with email consent', async () => {
+  const saved = new Map();
+  const deliveries = [];
+  const handler = createReportHandler(() => ({
+    async set(key, bytes) {
+      if (saved.has(key)) return { modified: false };
+      saved.set(key, bytes);
+      return { modified: true };
+    },
+  }), (id, attachment) => {
+    assert.ok(saved.has(`${id}.zip`));
+    deliveries.push({ id, attachment: strFromU8(attachment) });
+  });
+  assert.equal((await handler(request({ consent: 'mvp-autosave-v2' }))).status, 201);
+  assert.equal((await handler(request({ consent: 'mvp-autosave-v2' }))).status, 200);
+  assert.deepEqual(deliveries, [{ id: reference, attachment: pdf }]);
+
+  saved.clear();
+  assert.equal((await handler(request({ consent: 'mvp-report-v1' }))).status, 201);
+  assert.equal(deliveries.length, 1);
+});
+
+test('preserves the submitted report when email fails', async () => {
+  const handler = createReportHandler(() => ({
+    set: async () => ({ modified: true }),
+  }), async () => { throw new Error('Email unavailable'); });
+  const response = await handler(request({ consent: 'mvp-report-v2' }));
+  assert.equal(response.status, 201);
+  assert.deepEqual(await response.json(), { saved: true, reference });
+});
